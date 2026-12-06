@@ -1,0 +1,14 @@
+require("dotenv").config();const express=require("express");const http=require("http");const cors=require("cors");const rateLimit=require("express-rate-limit");const {Server}=require("socket.io");const connectDB=require("./config/db");const jwt=require("jsonwebtoken");const {User}=require("./models");
+const app=express();const server=http.createServer(app);
+const allowed=(process.env.CLIENT_URL||"http://localhost:5173").split(",");
+app.use(cors({origin:allowed,credentials:true}));app.use(express.json({limit:"1mb"}));app.use("/api",rateLimit({windowMs:15*60*1000,max:300}));
+const io=new Server(server,{cors:{origin:allowed,methods:["GET","POST","PATCH"],credentials:true}});
+io.use(async(socket,next)=>{try{const token=socket.handshake.auth?.token;if(!token)return next(new Error("Authentication required"));const data=jwt.verify(token,process.env.JWT_SECRET);const user=await User.findById(data.id);if(!user)return next(new Error("User not found"));socket.userId=String(user._id);next();}catch(e){next(new Error("Invalid socket token"));}});
+io.on("connection",socket=>{socket.join(socket.userId);});
+app.set("io",io);
+app.get("/api/health",(req,res)=>res.json({ok:true,service:"Sahulat API"}));
+app.use("/api/auth",require("./routes/auth"));app.use("/api/services",require("./routes/services"));app.use("/api/bookings",require("./routes/bookings"));app.use("/api/wallet",require("./routes/wallet"));app.use("/api/providers",require("./routes/providers"));app.use("/api/notifications",require("./routes/notifications"));app.use("/api/admin",require("./routes/admin"));
+app.use((err,req,res,next)=>{console.error(err);res.status(500).json({message:"Internal server error"});});
+const PORT=process.env.PORT||5000;
+connectDB().then(()=>server.listen(PORT,()=>console.log(`Sahulat API running on ${PORT}`))).catch(err=>{console.error("Database connection failed",err);process.exit(1)});
+module.exports={app,server};
